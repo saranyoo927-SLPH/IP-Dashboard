@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>IP Dashboard Premium</title>
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- [แก้] ล็อกเวอร์ชัน Chart.js ป้องกันเว็บพังเมื่อ Chart.js ออกเวอร์ชันหลักใหม่ -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root { --primary: #6366f1; --primary-light: #e0e7ff; --success: #10b981; --danger: #ef4444; --warning: #f59e0b; --bg: #f8fafc; --sidebar-bg: #ffffff; --card-bg: #ffffff; --text-main: #1e293b; --text-muted: #64748b; --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1); }
@@ -21,9 +22,12 @@
         .view-section { display: none; flex-direction: column; gap: 1.5rem; animation: fadeIn 0.3s ease; }
         .view-section.active { display: flex; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-        header { display: flex; justify-content: space-between; align-items: center; }
+        header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
         header h2 { font-weight: 600; color: var(--text-main); font-size: 1.5rem; }
-        select, input[type="text"], .btn { padding: 8px 16px; border-radius: 10px; border: 1px solid #e2e8f0; outline: none; font-size: 0.9rem; font-family: inherit; }
+        /* [แก้] เดิมไม่มี style ของ .header-actions ทำให้ปุ่ม/ช่องเลือกชิดกัน */
+        .header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        select, input[type="text"], .btn { padding: 8px 16px; border-radius: 10px; border: 1px solid #e2e8f0; outline: none; font-size: 0.9rem; font-family: inherit; background: white; }
+        .btn { cursor: pointer; }
         .btn-primary { background: var(--primary); color: white; border: none; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 500; transition: 0.2s; }
         .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
         .stat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.25rem; }
@@ -40,11 +44,13 @@
         .badge { padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
         .text-danger { color: var(--danger); } .text-success { color: var(--success); }
         .bg-success-light { background: #dcfce7; color: var(--success); } .bg-danger-light { background: #fee2e2; color: var(--danger); } .bg-warning-light { background: #fef3c7; color: var(--warning); }
+        .table-meta { color: var(--text-muted); font-size: 0.85rem; padding: 4px 8px 10px; }
+        .empty-row td { text-align: center; color: var(--text-muted); padding: 2rem; }
         #loader { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: flex; justify-content: center; align-items: center; z-index: 9999; flex-direction: column; }
-        .spinner { width: 40px; height: 40px; border: 4px solid var(--primary-light); border-top: 4px solid var(--primary); border-radius: 50%; animation: spin 1s infinite; }
+        .spinner { width: 40px; height: 40px; border: 4px solid var(--primary-light); border-top: 4px solid var(--primary); border-radius: 50%; animation: spin 1s linear infinite; }
         @keyframes spin { 100% { transform: rotate(360deg); } }
         #lineReportText { width: 100%; height: 100%; min-height: 400px; padding: 1.25rem; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; color: #334155; font-size: 0.95rem; resize: none; line-height: 1.6; }
-        
+
         .modal-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6); display: none; justify-content: center; align-items: center; z-index: 2000; backdrop-filter: blur(4px); }
         .modal-box { background: white; padding: 2.5rem; border-radius: 24px; width: 100%; max-width: 400px; box-shadow: var(--shadow-lg); text-align: center; }
         .modal-box i { font-size: 3rem; color: var(--primary); margin-bottom: 1rem; }
@@ -55,8 +61,27 @@
         .login-btn { width: 100%; padding: 12px; background: var(--primary); color: white; border: none; border-radius: 12px; font-size: 1rem; font-weight: 500; cursor: pointer; transition: 0.2s; }
         .login-btn:hover { background: #4f46e5; transform: translateY(-1px); }
         .cancel-btn { margin-top: 15px; background: transparent; color: var(--text-muted); border: none; cursor: pointer; font-size: 0.9rem; text-decoration: underline; }
-        
-        #logoutBtn { margin-top: auto; padding: 12px; text-align: center; cursor: pointer; color: var(--danger); background: #fee2e2; border: none; border-radius: 12px; font-weight: 500; display: none; }
+        .login-error { color: var(--danger); font-size: 0.85rem; min-height: 1.2em; margin-bottom: 0.5rem; }
+
+        #userBox { margin-top: auto; display: none; flex-direction: column; gap: 8px; }
+        .user-name { color: var(--text-muted); font-size: 0.9rem; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #logoutBtn, #changePinBtn { padding: 10px; text-align: center; cursor: pointer; border: none; border-radius: 12px; font-weight: 500; font-family: inherit; font-size: 0.9rem; }
+        #logoutBtn { color: var(--danger); background: #fee2e2; }
+        #changePinBtn { color: var(--primary); background: var(--primary-light); }
+        .login-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+        /* [แก้] เดิมไม่มี responsive — จอแท็บเล็ต/มือถือแสดงผลไม่ได้ */
+        @media (max-width: 1200px) { .stat-grid { grid-template-columns: repeat(3, 1fr); } }
+        @media (max-width: 900px) {
+            body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100vh; overflow: auto; }
+            .sidebar { padding: 1rem; gap: 1rem; border-right: none; border-bottom: 1px solid #e2e8f0; }
+            .nav-menu { flex-direction: row; overflow-x: auto; }
+            .nav-item { width: auto; white-space: nowrap; }
+            .content { height: auto; padding: 1rem; }
+            .charts-container { grid-template-columns: 1fr; }
+            .full-width { grid-column: span 1; }
+            .stat-grid { grid-template-columns: repeat(2, 1fr); }
+        }
     </style>
 </head>
 <body>
@@ -68,10 +93,25 @@
         <i class="fas fa-user-lock"></i>
         <h3>ระบบรักษาความปลอดภัย</h3>
         <p>กรุณาล็อกอินเพื่อเข้าดูข้อมูลผู้ป่วยและรายงาน</p>
-        <input type="text" id="username" class="login-input" placeholder="ชื่อผู้ใช้งาน (Username)" autocomplete="off">
-        <input type="password" id="password" class="login-input" placeholder="รหัสผ่าน (Password)" onkeyup="if(event.key === 'Enter') checkLogin()">
-        <button class="login-btn" onclick="checkLogin()">เข้าสู่ระบบ</button>
+        <input type="text" id="username" class="login-input" placeholder="ชื่อผู้ใช้งาน (Username)" autocomplete="username">
+        <input type="password" id="password" class="login-input" placeholder="PIN" autocomplete="current-password">
+        <div class="login-error" id="loginError"></div>
+        <button class="login-btn" id="loginBtn" onclick="checkLogin()">เข้าสู่ระบบ</button>
         <button class="cancel-btn" onclick="closeLogin()">ยกเลิก</button>
+    </div>
+</div>
+
+<div class="modal-overlay" id="pinModal">
+    <div class="modal-box">
+        <i class="fas fa-key"></i>
+        <h3>เปลี่ยน PIN</h3>
+        <p>PIN ใหม่จะถูกบันทึกลงชีต Users ทันที</p>
+        <input type="password" id="oldPin" class="login-input" placeholder="PIN เดิม" autocomplete="current-password">
+        <input type="password" id="newPin" class="login-input" placeholder="PIN ใหม่ (อย่างน้อย 4 ตัว)" autocomplete="new-password">
+        <input type="password" id="newPin2" class="login-input" placeholder="ยืนยัน PIN ใหม่" autocomplete="new-password">
+        <div class="login-error" id="pinMsg"></div>
+        <button class="login-btn" id="pinBtn" onclick="submitChangePin()">บันทึก PIN ใหม่</button>
+        <button class="cancel-btn" onclick="closeChangePin()">ยกเลิก</button>
     </div>
 </div>
 
@@ -82,7 +122,11 @@
         <button class="nav-item" onclick="switchView('patients', this)"><i class="fas fa-id-card"></i><span>Patient Records</span></button>
         <button class="nav-item" onclick="switchView('reports', this)"><i class="fas fa-file-alt"></i><span>LINE Report</span></button>
     </nav>
-    <button id="logoutBtn" onclick="logout()"><i class="fas fa-sign-out-alt"></i> ออกจากระบบ</button>
+    <div id="userBox">
+        <div class="user-name"><i class="fas fa-user-circle"></i> <span id="userName"></span></div>
+        <button id="changePinBtn" onclick="openChangePin()"><i class="fas fa-key"></i> เปลี่ยน PIN</button>
+        <button id="logoutBtn" onclick="logout()"><i class="fas fa-sign-out-alt"></i> ออกจากระบบ</button>
+    </div>
 </aside>
 
 <main class="content">
@@ -90,8 +134,8 @@
         <header>
             <h2>วิเคราะห์สถิติภาพรวม</h2>
             <div class="header-actions">
-                <select id="monthSelect" onchange="updateView()"><option value="all">แสดงข้อมูลทุกเดือน</option></select>
-                <button onclick="refreshData()" class="btn" style="cursor:pointer;"><i class="fas fa-sync-alt"></i></button>
+                <select id="monthSelect" onchange="onMonthChange()"><option value="all">แสดงข้อมูลทุกเดือน</option></select>
+                <button onclick="refreshData()" class="btn" title="โหลดข้อมูลใหม่"><i class="fas fa-sync-alt"></i></button>
             </div>
         </header>
 
@@ -115,7 +159,9 @@
         <header>
             <h2>รายการข้อมูลผู้ป่วย</h2>
             <div class="header-actions">
-                <input type="text" id="patientSearch" placeholder="ค้นหา HN, AN หรือชื่อ..." onkeyup="handleTableChange()">
+                <!-- [แก้] เพิ่มตัวเลือกเดือนในหน้านี้ (เดิมต้องย้อนกลับไปเปลี่ยนที่หน้า Dashboard) -->
+                <select id="monthSelectPatients" onchange="syncMonth(this.value)"><option value="all">ทุกเดือน</option></select>
+                <input type="text" id="patientSearch" placeholder="ค้นหา HN หรือ AN..." oninput="handleTableChange()">
                 <select id="statusFilter" onchange="handleTableChange()">
                     <option value="all">ทุกสถานะชาร์ท</option>
                     <option value="ส่งแล้ว">ชาร์ทส่งแล้ว</option>
@@ -125,12 +171,14 @@
             </div>
         </header>
         <div style="background: white; border-radius: 15px; padding: 10px; overflow-x: auto; box-shadow: var(--shadow);">
+            <div class="table-meta" id="tableMeta"></div>
             <table id="patientTable">
-                <!-- แก้ไขส่วนหัวตารางตรงนี้ -->
                 <thead>
                     <tr>
                         <th>AN</th>
                         <th>HN</th>
+                        <th>ชื่อ-สกุล</th>
+                        <th>เลขบัตรประชาชน</th>
                         <th>วันที่ Admit</th>
                         <th>วันที่จำหน่าย</th>
                         <th>สถานะชาร์ท</th>
@@ -149,6 +197,7 @@
                 <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">สรุปรายการชาร์ทค้างส่ง (เกินกำหนด) เพื่อติดตามงาน</p>
             </div>
             <div class="header-actions">
+                <select id="monthSelectReports" onchange="syncMonth(this.value)"><option value="all">ทุกเดือน</option></select>
                 <button onclick="copyLineReport()" class="btn btn-primary"><i class="fas fa-copy"></i> คัดลอกข้อความ</button>
             </div>
         </header>
@@ -159,170 +208,352 @@
 </main>
 
 <script>
-    let dbData = null; let charts = {};
+    let dbData = null;
+    let charts = {};
     let isLoggedIn = false;
     let pendingViewId = null;
     let pendingElement = null;
-    
+    let currentView = 'dashboard';
+
     // URL Web App
     const scriptURL = 'https://script.google.com/macros/s/AKfycbxRrW3kgp-GxbNSDElaxc_6Cn-RMgkA0kR4mvKMc0XHHPwAJS0JxglhGxoYlh48cDDIcg/exec';
 
-    function checkLogin() {
-        const user = document.getElementById('username').value;
-        const pass = document.getElementById('password').value;
-        
-        if (user === 'admin' && pass === '1234') {
-            isLoggedIn = true;
+    // ---------- Helpers ----------
+    // [แก้] ป้องกัน XSS: ข้อมูลจาก Sheet ถูกใส่ลง innerHTML โดยตรง
+    function escapeHtml(v) {
+        return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    // [แก้] ค่าว่าง / #N/A / null จาก Sheet ให้แสดงเป็น "-"
+    function cleanVal(v) {
+        const s = String(v ?? '').trim();
+        return (s === '' || s.toUpperCase() === '#N/A') ? '-' : s;
+    }
+    // ปิดข้อมูลส่วนบุคคล (ชื่อ / เลขบัตร) — แสดงเป็น ** เสมอ แม้ GAS จะส่งค่าจริงมาก็ตาม
+    function maskPII(v) { return cleanVal(v) === '-' ? '-' : '**'; }
+    function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+    function getMonth() { return document.getElementById('monthSelect').value; }
+    function getMonthData(month) {
+        if (!dbData) return {};
+        if (month === 'all') return dbData.overall || {};
+        return (dbData.monthlyDetails && dbData.monthlyDetails[month]) || {};
+    }
+    function getMonths() { return (dbData && Array.isArray(dbData.months)) ? dbData.months : []; }
+
+    // ---------- Login (ตรวจ PIN ที่ GAS จากชีต Users) ----------
+    let session = null; // { token, fullName, role }
+    const SESSION_KEY = 'ipDashSession';
+
+    function loadSession() {
+        try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch (e) { session = null; }
+    }
+    function saveSession(s) {
+        session = s;
+        try { s ? sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)) : sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    }
+
+    // ส่งเป็น POST แบบ text/plain (GAS รับได้โดยไม่ติด CORS) — PIN ไม่ไปอยู่ใน URL
+    async function api(body) {
+        const r = await fetch(scriptURL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+    }
+
+    function setLoggedInUI() {
+        isLoggedIn = true;
+        document.getElementById('userBox').style.display = 'flex';
+        document.getElementById('userName').textContent = session.fullName || '';
+    }
+
+    async function checkLogin() {
+        const username = document.getElementById('username').value.trim();
+        const pin = document.getElementById('password').value;
+        const err = document.getElementById('loginError');
+        const btn = document.getElementById('loginBtn');
+        if (!username || !pin) { err.textContent = 'กรุณากรอกชื่อผู้ใช้และ PIN'; return; }
+
+        btn.disabled = true; btn.textContent = 'กำลังตรวจสอบ...'; err.textContent = '';
+        try {
+            const res = await api({ action: 'login', username, pin });
+            if (res.status !== 'ok') {
+                err.textContent = res.message || 'ชื่อผู้ใช้ หรือ PIN ไม่ถูกต้อง';
+                document.getElementById('password').value = '';
+                document.getElementById('password').focus();
+                return;
+            }
+            saveSession({ token: res.token, fullName: res.fullName, role: res.role });
+            setLoggedInUI();
             document.getElementById('loginModal').style.display = 'none';
-            document.getElementById('logoutBtn').style.display = 'block';
-            
             document.getElementById('username').value = '';
             document.getElementById('password').value = '';
 
+            await loadPatients();
             if (pendingViewId && pendingElement) {
-                switchView(pendingViewId, pendingElement);
+                const v = pendingViewId, el = pendingElement;
+                pendingViewId = null; pendingElement = null;
+                switchView(v, el);
             }
-        } else {
-            alert('ชื่อผู้ใช้ หรือ รหัสผ่าน ไม่ถูกต้อง!');
+        } catch (e) {
+            console.error(e);
+            err.textContent = 'เชื่อมต่อระบบไม่สำเร็จ กรุณาลองใหม่';
+        } finally {
+            btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
+        }
+    }
+
+    // ดึงข้อมูลรายผู้ป่วย (ได้เฉพาะเมื่อ token ยังใช้ได้)
+    async function loadPatients() {
+        if (!session || !dbData) return false;
+        document.getElementById('loader').style.display = 'flex';
+        try {
+            const res = await api({ action: 'patients', token: session.token });
+            if (res.status === 'unauthorized') { endSession(res.message); return false; }
+            if (res.status !== 'ok') { alert('โหลดข้อมูลผู้ป่วยไม่สำเร็จ: ' + (res.message || '')); return false; }
+            dbData.rawData = res.rawData || [];
+            if (Array.isArray(res.warnings) && res.warnings.length) console.warn('คำเตือนจาก GAS:\n' + res.warnings.join('\n'));
+            return true;
+        } catch (e) {
+            console.error(e);
+            alert('โหลดข้อมูลผู้ป่วยไม่สำเร็จ');
+            return false;
+        } finally {
+            document.getElementById('loader').style.display = 'none';
         }
     }
 
     function closeLogin() {
         document.getElementById('loginModal').style.display = 'none';
+        document.getElementById('loginError').textContent = '';
         pendingViewId = null;
         pendingElement = null;
     }
 
-    function logout() {
+    // ล้างสถานะล็อกอินและข้อมูลผู้ป่วยในหน้าเว็บ
+    function endSession(message) {
         isLoggedIn = false;
-        document.getElementById('logoutBtn').style.display = 'none';
-        switchView('dashboard', document.querySelector('.nav-item')); 
-        alert('ออกจากระบบเรียบร้อยแล้ว');
+        saveSession(null);
+        if (dbData) delete dbData.rawData;
+        document.getElementById('userBox').style.display = 'none';
+        document.getElementById('patientTableBody').innerHTML = '';
+        document.getElementById('tableMeta').textContent = '';
+        document.getElementById('lineReportText').value = '';
+        document.getElementById('patientSearch').value = '';
+        switchView('dashboard', document.querySelector('.nav-item'));
+        if (message) alert(message);
     }
 
+    function logout() {
+        if (session) api({ action: 'logout', token: session.token }).catch(() => {});
+        endSession();
+    }
+
+    // ---------- เปลี่ยน PIN ----------
+    function openChangePin() {
+        ['oldPin', 'newPin', 'newPin2'].forEach(id => document.getElementById(id).value = '');
+        document.getElementById('pinMsg').textContent = '';
+        document.getElementById('pinModal').style.display = 'flex';
+        document.getElementById('oldPin').focus();
+    }
+    function closeChangePin() { document.getElementById('pinModal').style.display = 'none'; }
+
+    async function submitChangePin() {
+        const oldPin = document.getElementById('oldPin').value;
+        const newPin = document.getElementById('newPin').value;
+        const newPin2 = document.getElementById('newPin2').value;
+        const msg = document.getElementById('pinMsg');
+        msg.style.color = 'var(--danger)';
+        if (!oldPin || !newPin) { msg.textContent = 'กรุณากรอกให้ครบ'; return; }
+        if (newPin !== newPin2) { msg.textContent = 'PIN ใหม่ทั้งสองช่องไม่ตรงกัน'; return; }
+        if (newPin.length < 4) { msg.textContent = 'PIN ใหม่ต้องมีอย่างน้อย 4 ตัว'; return; }
+
+        const btn = document.getElementById('pinBtn');
+        btn.disabled = true;
+        try {
+            const res = await api({ action: 'changePin', token: session.token, oldPin, newPin });
+            if (res.status === 'unauthorized') { closeChangePin(); endSession(res.message); return; }
+            if (res.status !== 'ok') { msg.textContent = res.message || 'เปลี่ยน PIN ไม่สำเร็จ'; return; }
+            msg.style.color = 'var(--success)';
+            msg.textContent = res.message;
+            setTimeout(closeChangePin, 1200);
+        } catch (e) {
+            msg.textContent = 'เชื่อมต่อระบบไม่สำเร็จ';
+        } finally { btn.disabled = false; }
+    }
+
+    // ---------- Navigation ----------
     function switchView(viewId, element) {
         if ((viewId === 'patients' || viewId === 'reports') && !isLoggedIn) {
             pendingViewId = viewId;
             pendingElement = element;
             document.getElementById('loginModal').style.display = 'flex';
             document.getElementById('username').focus();
-            return; 
+            return;
         }
 
-        document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active')); element.classList.add('active');
-        document.querySelectorAll('.view-section').forEach(section => section.classList.remove('active')); document.getElementById('view-' + viewId).classList.add('active');
-        if (viewId === 'dashboard' || viewId === 'reports') updateView();
+        currentView = viewId;
+        document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+        element.classList.add('active');
+        document.querySelectorAll('.view-section').forEach(section => section.classList.remove('active'));
+        document.getElementById('view-' + viewId).classList.add('active');
+        renderActiveView();
     }
 
+    // [แก้ BUG หลัก] เดิม: เปิดหน้า Patient Records ตารางว่างจนกว่าจะพิมพ์ค้นหา
+    //               และหน้า LINE Report ไม่เคยถูกสร้างเลย (generateLineReport ไม่ถูกเรียก)
+    function renderActiveView() {
+        if (!dbData) return;
+        if (currentView === 'dashboard') updateView();
+        else if (currentView === 'patients') handleTableChange();
+        else if (currentView === 'reports') generateLineReport();
+    }
+
+    function onMonthChange() { syncMonth(getMonth()); }
+
+    // ซิงก์ตัวเลือกเดือนทั้ง 3 หน้าให้ตรงกัน
+    function syncMonth(value) {
+        ['monthSelect', 'monthSelectPatients', 'monthSelectReports'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = value;
+        });
+        renderActiveView();
+    }
+
+    // ---------- Data ----------
     async function refreshData() {
         document.getElementById('loader').style.display = 'flex';
         try {
             const response = await fetch(scriptURL);
-            dbData = await response.json();
-            
-            if(dbData.status === "error") {
-                alert("เกิดข้อผิดพลาดจาก Google Sheet: \n" + dbData.message);
-                document.getElementById('loader').style.display = 'none';
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const json = await response.json();
+
+            if (json.status === "error") {
+                alert("เกิดข้อผิดพลาดจาก Google Sheet: \n" + json.message);
                 return;
             }
-            
-            const sel = document.getElementById('monthSelect');
-            sel.innerHTML = '<option value="all">แสดงข้อมูลทุกเดือน</option>';
-            if(dbData.months && dbData.months.length > 0) {
-                dbData.months.forEach(m => { let opt = document.createElement('option'); opt.value = m; opt.innerText = m; sel.appendChild(opt); });
-            }
-            
-            updateView();
-            document.getElementById('loader').style.display = 'none';
+            dbData = json;
+            if (Array.isArray(json.warnings) && json.warnings.length) console.warn('คำเตือนจาก GAS:\n' + json.warnings.join('\n'));
+            // ถ้าล็อกอินอยู่ ดึงข้อมูลผู้ป่วยชุดใหม่ด้วย
+            if (isLoggedIn) await loadPatients();
+
+            // [แก้] จำเดือนที่เลือกไว้ก่อนกดรีเฟรช
+            const prevMonth = getMonth();
+            const months = getMonths();
+            ['monthSelect', 'monthSelectPatients', 'monthSelectReports'].forEach(id => {
+                const sel = document.getElementById(id);
+                sel.innerHTML = '';
+                const all = document.createElement('option');
+                all.value = 'all';
+                all.textContent = id === 'monthSelect' ? 'แสดงข้อมูลทุกเดือน' : 'ทุกเดือน';
+                sel.appendChild(all);
+                months.forEach(m => { const opt = document.createElement('option'); opt.value = m; opt.textContent = m; sel.appendChild(opt); });
+            });
+            syncMonth(months.includes(prevMonth) ? prevMonth : 'all');
         } catch (error) {
+            console.error(error);
             alert('การเชื่อมต่อล้มเหลว โปรดตรวจสอบ URL ของ GAS หรือการ Deploy!');
+        } finally {
+            // [แก้] ปิด loader ทุกกรณี
             document.getElementById('loader').style.display = 'none';
         }
     }
 
-function updateView() {
-        const val = document.getElementById('monthSelect').value;
-        const data = val === 'all' ? dbData.overall : dbData.monthlyDetails[val];
-        
-        // ใช้ ?? 0 เพื่อป้องกัน Error เวลาที่ข้อมูลเป็นค่าว่าง หรือเป็นเลข 0
-        const totalPatients = data.patients ?? data.total ?? 0;
-        
+    function updateView() {
+        if (!dbData) return;
+        const val = getMonth();
+        const data = getMonthData(val);
+
+        const totalPatients = num(data.patients ?? data.total);
         document.getElementById('stat-total').innerText = totalPatients.toLocaleString();
-        document.getElementById('stat-due').innerText = (data.due ?? 0).toLocaleString();
-        document.getElementById('stat-notDue').innerText = (data.notDue ?? 0).toLocaleString();
-        document.getElementById('stat-insSent').innerText = (data.insSent ?? 0).toLocaleString();
-        document.getElementById('stat-dueNotSent').innerText = (data.dueNotSent ?? 0).toLocaleString();
+        document.getElementById('stat-due').innerText = num(data.due).toLocaleString();
+        document.getElementById('stat-notDue').innerText = num(data.notDue).toLocaleString();
+        document.getElementById('stat-insSent').innerText = num(data.insSent).toLocaleString();
+        document.getElementById('stat-dueNotSent').innerText = num(data.dueNotSent).toLocaleString();
 
         renderCharts(val, data);
     }
-    function handleTableChange() {
-        const month = document.getElementById('monthSelect').value;
+
+    function getFilteredPatients() {
+        const month = getMonth();
         const statusFilter = document.getElementById('statusFilter').value;
-        const search = document.getElementById('patientSearch').value.toLowerCase();
-        
-        const tbody = document.getElementById('patientTableBody');
-        if (!tbody) return; tbody.innerHTML = '';
-        
-        let filtered = (dbData.rawData || []).filter(p => month === 'all' || p.month === month);
+        const search = document.getElementById('patientSearch').value.trim().toLowerCase();
+
+        let filtered = ((dbData && dbData.rawData) || []).filter(p => month === 'all' || p.month === month);
 
         if (statusFilter !== 'all') {
             filtered = filtered.filter(p => {
                 if (statusFilter === 'เกินกำหนด') return p.isOverdue;
                 if (statusFilter === 'ส่งแล้ว') return p.isSent;
-                if (statusFilter === 'รอส่ง') return !p.isOverdue && !p.isSent; 
+                if (statusFilter === 'รอส่ง') return !p.isOverdue && !p.isSent;
                 return true;
             });
         }
 
-        // ยังคงให้ค้นหาด้วยชื่อได้ แม้ว่าจะไม่ได้แสดงผลในตารางก็ตาม
         if (search) {
-            filtered = filtered.filter(p => (p.hn+p.an+p.name).toLowerCase().includes(search));
+            // ค้นหาได้เฉพาะ HN/AN — ไม่ค้นจากชื่อ เพราะการค้นชื่อจะเปิดเผยได้ว่าใครอยู่ในรายการ
+            filtered = filtered.filter(p => [p.hn, p.an].map(x => String(x ?? '')).join(' ').toLowerCase().includes(search));
+        }
+        return filtered;
+    }
+
+    function handleTableChange() {
+        const tbody = document.getElementById('patientTableBody');
+        if (!tbody || !isLoggedIn || !dbData) return;
+
+        const filtered = getFilteredPatients();
+        document.getElementById('tableMeta').textContent = `แสดง ${filtered.length.toLocaleString()} รายการ`;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr class="empty-row"><td colspan="8">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
+            return;
         }
 
-        filtered.forEach(p => {
-            const tr = document.createElement('tr');
-            
-            let badgeClass = 'bg-warning-light'; 
-            let statusText = (p.status !== "" && p.status.toLowerCase() !== "#n/a") ? p.status : 'รอส่ง';
+        // [แก้] สร้าง HTML ครั้งเดียวแทน appendChild ทีละแถว (เร็วขึ้นมากเมื่อข้อมูลหลายพันแถว)
+        const rows = filtered.map(p => {
+            let badgeClass = 'bg-warning-light';
+            // [แก้] เดิม p.status.toLowerCase() พังเมื่อ status เป็น null/ตัวเลข
+            let statusText = cleanVal(p.status) !== '-' ? cleanVal(p.status) : 'รอส่ง';
             if (p.isSent) { badgeClass = 'bg-success-light'; statusText = 'ชาร์ทส่งแล้ว'; }
             else if (p.isOverdue) { badgeClass = 'bg-danger-light'; statusText = 'ค้างส่ง'; }
+            const lateDays = num(p.lateDays);
 
-            // แก้ไขส่วนข้อมูลในตารางตรงนี้ให้สอดคล้องกับ Header ด้านบน
-            tr.innerHTML = `
-                <td>${p.an}</td>
-                <td><strong>${p.hn}</strong></td>
-                <td>${p.admitDate}</td>
-                <td>${p.dcDate || "-"}</td>
-                <td><span class="badge ${badgeClass}">${statusText}</span></td>
-                <td class="${p.isOverdue ? 'text-danger' : ''}">${p.lateDays > 0 ? p.lateDays + ' วัน' : '-'}</td>
-            `;
-            tbody.appendChild(tr);
+            return `<tr>
+                <td>${escapeHtml(cleanVal(p.an))}</td>
+                <td><strong>${escapeHtml(cleanVal(p.hn))}</strong></td>
+                <td>${maskPII(p.name)}</td>
+                <td>${maskPII(p.cid)}</td>
+                <td>${escapeHtml(cleanVal(p.admitDate))}</td>
+                <td>${escapeHtml(cleanVal(p.dcDate))}</td>
+                <td><span class="badge ${badgeClass}">${escapeHtml(statusText)}</span></td>
+                <td class="${p.isOverdue ? 'text-danger' : ''}">${lateDays > 0 ? lateDays + ' วัน' : '-'}</td>
+            </tr>`;
         });
+        tbody.innerHTML = rows.join('');
     }
 
     function generateLineReport() {
-        if (!dbData || !dbData.rawData) return;
-        const month = document.getElementById('monthSelect').value;
+        if (!isLoggedIn || !dbData || !dbData.rawData) return;
+        const month = getMonth();
         let overduePatients = dbData.rawData.filter(p => p.isOverdue);
-        if (month !== 'all') { overduePatients = overduePatients.filter(p => p.month === month); }
+        if (month !== 'all') overduePatients = overduePatients.filter(p => p.month === month);
+        // [แก้] เรียงตามจำนวนวันเกินกำหนดมากไปน้อย ให้รายที่ค้างนานสุดอยู่บน
+        overduePatients = overduePatients.slice().sort((a, b) => num(b.lateDays) - num(a.lateDays));
 
         const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
-        
+
         let reportText = `🚨 รายงานติดตามชาร์ทค้างส่ง (เกินกำหนด)\nประจำวันที่: ${today}\n`;
-        if (month !== 'all') { reportText += `ข้อมูลเฉพาะเดือน: ${month}\n`; }
+        if (month !== 'all') reportText += `ข้อมูลเฉพาะเดือน: ${month}\n`;
         reportText += `=====================\n`;
-        reportText += `📌 จำนวนที่ค้างประจำวัน: ${overduePatients.length} ราย\n`;
+        reportText += `📌 จำนวนที่ค้างส่ง: ${overduePatients.length} ราย\n`;
         reportText += `=====================\n\n`;
 
         if (overduePatients.length === 0) {
             reportText += `✅ ยอดเยี่ยม! วันนี้ไม่มีชาร์ทค้างส่งครับ`;
         } else {
             overduePatients.forEach((p, index) => {
-                let safeAdmit = (p.admitDate && p.admitDate !== '#N/A') ? p.admitDate : "-";
-                let safeDC = (p.dcDate && p.dcDate !== '#N/A') ? p.dcDate : "-";
-                reportText += `${index + 1}. HN: ${p.hn} | AN: ${p.an}\n`;
-                reportText += `   Admit: ${safeAdmit} | DC: ${safeDC}\n`;
-                reportText += `   สถานะ: ค้างส่ง (เกินกำหนด)\n\n`;
+                const lateDays = num(p.lateDays);
+                reportText += `${index + 1}. HN: ${cleanVal(p.hn)} | AN: ${cleanVal(p.an)}\n`;
+                reportText += `   ชื่อ: ${maskPII(p.name)} | เลขบัตร: ${maskPII(p.cid)}\n`;
+                reportText += `   Admit: ${cleanVal(p.admitDate)} | DC: ${cleanVal(p.dcDate)}\n`;
+                reportText += `   สถานะ: ค้างส่ง${lateDays > 0 ? ` (เกินกำหนด ${lateDays} วัน)` : ' (เกินกำหนด)'}\n\n`;
             });
         }
         document.getElementById('lineReportText').value = reportText;
@@ -330,91 +561,78 @@ function updateView() {
 
     function copyLineReport() {
         const textarea = document.getElementById('lineReportText');
+        if (!textarea.value) { alert('ยังไม่มีข้อความรายงาน'); return; }
+        const done = () => alert('📋 คัดลอกข้อความเรียบร้อยแล้ว สามารถนำไปวางในกลุ่ม LINE ได้เลยครับ');
+        // [แก้] navigator.clipboard ใช้ไม่ได้บน http (ไม่ใช่ https) — มี fallback
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(textarea.value).then(done).catch(() => { fallbackCopy(textarea); done(); });
+        } else {
+            fallbackCopy(textarea); done();
+        }
+    }
+    function fallbackCopy(textarea) {
         textarea.select();
-        textarea.setSelectionRange(0, 99999);
-        navigator.clipboard.writeText(textarea.value).then(() => {
-            alert('📋 คัดลอกข้อความเรียบร้อยแล้ว สามารถนำไปวางในกลุ่ม LINE ได้เลยครับ');
-        }).catch(err => {
-            document.execCommand('copy');
-            alert('📋 คัดลอกข้อความเรียบร้อยแล้ว!');
-        });
+        textarea.setSelectionRange(0, textarea.value.length);
+        document.execCommand('copy');
     }
 
+    // ---------- Charts ----------
     function renderCharts(mode, data) {
+        if (typeof Chart === 'undefined') return;
         Object.values(charts).forEach(c => c && c.destroy());
+        charts = {};
+
+        const months = getMonths();
+        const labels = mode === 'all' ? months : [mode];
+        const perMonth = mode === 'all' ? months.map(m => getMonthData(m)) : [data];
+
         const ctxBar = document.getElementById('barChart')?.getContext('2d');
         const ctxPie = document.getElementById('pieChart')?.getContext('2d');
         const ctxTimeMonthly = document.getElementById('timeMonthlyChart')?.getContext('2d');
         const ctxHist = document.getElementById('histChart')?.getContext('2d');
-        
+
         if (ctxBar) {
-            charts.bar = new Chart(ctxBar, { 
-                type: 'bar', 
-                data: { 
-                    labels: mode === 'all' ? (dbData.months || []) : [mode], 
-                    datasets: [ 
-                        { 
-                            label: 'ส่งแล้ว', 
-                            data: mode === 'all' 
-                                ? dbData.months.map(m => dbData.monthlyDetails[m].insSent ?? 0) 
-                                : [data.insSent ?? 0], 
-                            backgroundColor: '#10b981' 
+            charts.bar = new Chart(ctxBar, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'ส่งแล้ว', data: perMonth.map(d => num(d.insSent)), backgroundColor: '#10b981' },
+                        {
+                            label: 'รอส่ง (ยังไม่เกินกำหนด)',
+                            data: perMonth.map(d => Math.max(num(d.patients ?? d.total) - num(d.insSent) - num(d.dueNotSent), 0)),
+                            backgroundColor: '#f59e0b'
                         },
-                        { 
-                            label: 'รอส่ง (ยังไม่เกินกำหนด)', 
-                            data: mode === 'all' 
-                                ? dbData.months.map(m => {
-                                    const d = dbData.monthlyDetails[m] || {};
-                                    const total = d.patients ?? d.total ?? 0;
-                                    const sent = d.insSent ?? 0;
-                                    const overdue = d.dueNotSent ?? 0;
-                                    return Math.max(total - sent - overdue, 0);
-                                })
-                                : [Math.max((data.patients ?? data.total ?? 0) - (data.insSent ?? 0) - (data.dueNotSent ?? 0), 0)], 
-                            backgroundColor: '#f59e0b' 
-                        },
-                        { 
-                            label: 'ค้างส่ง', 
-                            data: mode === 'all' 
-                                ? dbData.months.map(m => dbData.monthlyDetails[m].dueNotSent ?? 0) 
-                                : [data.dueNotSent ?? 0], 
-                            backgroundColor: '#ef4444' 
-                        } 
-                    ] 
-                }, 
-                options: { 
-                    responsive: true, 
-                    maintainAspectRatio: false, 
-                    scales: { 
-                        x: { stacked: true }, 
-                        y: { stacked: true } 
-                    } 
-                } 
+                        { label: 'ค้างส่ง', data: perMonth.map(d => num(d.dueNotSent)), backgroundColor: '#ef4444' }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
             });
         }
-        
-        if (ctxPie) charts.pie = new Chart(ctxPie, { type: 'doughnut', data: { labels: ['ส่งทันเวลา', 'ชาร์ทช้า'], datasets: [{ data: [data.onTime || 0, data.late || 0], backgroundColor: ['#6366f1', '#ef4444'] }] }, options: { responsive: true, maintainAspectRatio: false } });
+
+        if (ctxPie) {
+            charts.pie = new Chart(ctxPie, {
+                type: 'doughnut',
+                data: { labels: ['ส่งทันเวลา', 'ชาร์ทช้า'], datasets: [{ data: [num(data.onTime), num(data.late)], backgroundColor: ['#6366f1', '#ef4444'] }] },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
 
         if (ctxTimeMonthly) {
-            const timeLabels = mode === 'all' ? (dbData.months || []) : [mode];
-            const timeMonthly = timeLabels.map(m => mode === 'all' ? (dbData.monthlyDetails[m] || {}) : data);
-            const onTimePct = timeMonthly.map(d => {
-                const onTime = d.onTime || 0;
-                const late = d.late || 0;
-                const total = onTime + late;
-                return total > 0 ? Number(((onTime / total) * 100).toFixed(1)) : 0;
+            // [แก้] คำนวณ % จากค่าเดียวแล้วอีกส่วน = 100 - x เพื่อไม่ให้ผลรวมเป็น 100.1%
+            const onTimePct = perMonth.map(d => {
+                const total = num(d.onTime) + num(d.late);
+                return total > 0 ? Number(((num(d.onTime) / total) * 100).toFixed(1)) : 0;
             });
-            const latePct = timeMonthly.map(d => {
-                const onTime = d.onTime || 0;
-                const late = d.late || 0;
-                const total = onTime + late;
-                return total > 0 ? Number(((late / total) * 100).toFixed(1)) : 0;
+            const latePct = perMonth.map((d, i) => {
+                const total = num(d.onTime) + num(d.late);
+                return total > 0 ? Number((100 - onTimePct[i]).toFixed(1)) : 0;
             });
 
             charts.timeMonthly = new Chart(ctxTimeMonthly, {
                 type: 'bar',
                 data: {
-                    labels: timeLabels,
+                    labels,
                     datasets: [
                         { label: 'ส่งทันเวลา (%)', data: onTimePct, backgroundColor: '#6366f1' },
                         { label: 'ชาร์ทช้า (%)', data: latePct, backgroundColor: '#ef4444' }
@@ -427,21 +645,37 @@ function updateView() {
                         x: { stacked: true },
                         y: { stacked: true, beginAtZero: true, max: 100, ticks: { callback: value => value + '%' } }
                     },
-                    plugins: {
-                        tooltip: { callbacks: { label: context => `${context.dataset.label}: ${context.parsed.y}%` } }
-                    }
+                    plugins: { tooltip: { callbacks: { label: context => `${context.dataset.label}: ${context.parsed.y}%` } } }
                 }
             });
         }
 
         if (ctxHist) {
-            const dist = data.lateDaysDist || {}; 
-            const sortedKeys = Object.keys(dist).sort((a,b) => parseInt(a)-parseInt(b));
-            charts.hist = new Chart(ctxHist, { type: 'bar', data: { labels: sortedKeys.map(k => k + ' วัน'), datasets: [{ label: 'จำนวนชาร์ท', data: sortedKeys.map(k => dist[k]), backgroundColor: '#6366f1' }] }, options: { responsive: true, maintainAspectRatio: false } });
+            const dist = data.lateDaysDist || {};
+            const sortedKeys = Object.keys(dist).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+            charts.hist = new Chart(ctxHist, {
+                type: 'bar',
+                data: { labels: sortedKeys.map(k => k + ' วัน'), datasets: [{ label: 'จำนวนชาร์ท', data: sortedKeys.map(k => num(dist[k])), backgroundColor: '#6366f1' }] },
+                options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+            });
         }
     }
 
-    window.onload = refreshData;
+    // ---------- Keyboard ----------
+    document.getElementById('username').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('password').focus(); });
+    document.getElementById('password').addEventListener('keydown', e => { if (e.key === 'Enter') checkLogin(); });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (document.getElementById('loginModal').style.display === 'flex') closeLogin();
+        if (document.getElementById('pinModal').style.display === 'flex') closeChangePin();
+    });
+
+    ['oldPin', 'newPin', 'newPin2'].forEach(id => document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') submitChangePin(); }));
+
+    // ยังล็อกอินอยู่ในแท็บเดิม (กดรีเฟรชหน้า) ไม่ต้องล็อกอินใหม่ จนกว่าจะหมดอายุ
+    loadSession();
+    if (session && session.token) setLoggedInUI();
+    window.addEventListener('load', refreshData);
 </script>
 </body>
 </html>
