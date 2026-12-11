@@ -45,6 +45,12 @@
         .text-danger { color: var(--danger); } .text-success { color: var(--success); }
         .bg-success-light { background: #dcfce7; color: var(--success); } .bg-danger-light { background: #fee2e2; color: var(--danger); } .bg-warning-light { background: #fef3c7; color: var(--warning); }
         .table-meta { color: var(--text-muted); font-size: 0.85rem; padding: 4px 8px 10px; }
+        .pager { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 14px 8px 6px; flex-wrap: wrap; }
+        .pager button { min-width: 38px; padding: 7px 10px; border-radius: 10px; border: 1px solid #e2e8f0; background: white; cursor: pointer; font-family: inherit; color: var(--text-main); }
+        .pager button:hover:not(:disabled) { background: var(--primary-light); color: var(--primary); }
+        .pager button:disabled { opacity: 0.4; cursor: default; }
+        .pager input { width: 64px; padding: 6px 8px; border-radius: 10px; border: 1px solid #e2e8f0; text-align: center; font-family: inherit; }
+        .pager span { color: var(--text-muted); font-size: 0.9rem; }
         .empty-row td { text-align: center; color: var(--text-muted); padding: 2rem; }
         #loader { position: fixed; inset: 0; background: rgba(255,255,255,0.9); display: flex; justify-content: center; align-items: center; z-index: 9999; flex-direction: column; }
         .spinner { width: 40px; height: 40px; border: 4px solid var(--primary-light); border-top: 4px solid var(--primary); border-radius: 50%; animation: spin 1s linear infinite; }
@@ -134,6 +140,7 @@
         <header>
             <h2>วิเคราะห์สถิติภาพรวม</h2>
             <div class="header-actions">
+                <select id="fySelect" onchange="syncFY(this.value)" title="ปีงบประมาณ"><option value="all">ทุกปีงบ</option></select>
                 <select id="monthSelect" onchange="onMonthChange()"><option value="all">แสดงข้อมูลทุกเดือน</option></select>
                 <button onclick="refreshData()" class="btn" title="โหลดข้อมูลใหม่"><i class="fas fa-sync-alt"></i></button>
             </div>
@@ -160,6 +167,7 @@
             <h2>รายการข้อมูลผู้ป่วย</h2>
             <div class="header-actions">
                 <!-- [แก้] เพิ่มตัวเลือกเดือนในหน้านี้ (เดิมต้องย้อนกลับไปเปลี่ยนที่หน้า Dashboard) -->
+                <select id="fySelectPatients" onchange="syncFY(this.value)" title="ปีงบประมาณ"><option value="all">ทุกปีงบ</option></select>
                 <select id="monthSelectPatients" onchange="syncMonth(this.value)"><option value="all">ทุกเดือน</option></select>
                 <input type="text" id="patientSearch" placeholder="ค้นหา HN หรือ AN..." oninput="handleTableChange()">
                 <select id="statusFilter" onchange="handleTableChange()">
@@ -187,6 +195,7 @@
                 </thead>
                 <tbody id="patientTableBody"></tbody>
             </table>
+            <div class="pager" id="pager"></div>
         </div>
     </section>
 
@@ -197,6 +206,7 @@
                 <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 4px;">สรุปรายการชาร์ทค้างส่ง (เกินกำหนด) เพื่อติดตามงาน</p>
             </div>
             <div class="header-actions">
+                <select id="fySelectReports" onchange="syncFY(this.value)" title="ปีงบประมาณ"><option value="all">ทุกปีงบ</option></select>
                 <select id="monthSelectReports" onchange="syncMonth(this.value)"><option value="all">ทุกเดือน</option></select>
                 <button onclick="copyLineReport()" class="btn btn-primary"><i class="fas fa-copy"></i> คัดลอกข้อความ</button>
             </div>
@@ -214,6 +224,9 @@
     let pendingViewId = null;
     let pendingElement = null;
     let currentView = 'dashboard';
+    let firstLoadDone = false;
+    let currentPage = 1;
+    const PAGE_SIZE = 100;
 
     // URL Web App
     const scriptURL = 'https://script.google.com/macros/s/AKfycbxRrW3kgp-GxbNSDElaxc_6Cn-RMgkA0kR4mvKMc0XHHPwAJS0JxglhGxoYlh48cDDIcg/exec';
@@ -228,8 +241,40 @@
         const s = String(v ?? '').trim();
         return (s === '' || s.toUpperCase() === '#N/A') ? '-' : s;
     }
-    // ปิดข้อมูลส่วนบุคคล (ชื่อ / เลขบัตร) — แสดงเป็น ** เสมอ แม้ GAS จะส่งค่าจริงมาก็ตาม
-    function maskPII(v) { return cleanVal(v) === '-' ? '-' : '**'; }
+    // ปิดข้อมูลส่วนบุคคลบางส่วน — GAS ปิดมาให้แล้ว หน้าเว็บปิดซ้ำอีกชั้นเผื่อได้ค่าเต็มมา
+    // ชื่อ: "นาย ยอด*** แสน***"   เลขบัตร: "123******0123"
+    const TITLES = ['เด็กหญิง', 'เด็กชาย', 'นางสาว', 'ด.ญ.', 'ด.ช.', 'น.ส.', 'นาง', 'นาย', 'Mrs.', 'Miss', 'Mr.', 'Ms.'];
+    function thaiClusters(s) {
+        const out = [];
+        for (const ch of s) {
+            const c = ch.codePointAt(0);
+            const combining = c === 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E);
+            if (combining && out.length) out[out.length - 1] += ch; else out.push(ch);
+        }
+        return out;
+    }
+    function maskWord(w) {
+        const cl = thaiClusters(w);
+        if (!cl.length) return '';
+        return cl.slice(0, Math.max(1, Math.min(3, cl.length - 1))).join('') + '***';
+    }
+    function maskName(v) {
+        if (cleanVal(v) === '-') return '-';
+        let s = String(v).trim().replace(/\s+/g, ' ');
+        if (s.includes('*')) return s; // ปิดมาจาก GAS แล้ว
+        let title = '';
+        for (const t of TITLES) { if (s.startsWith(t)) { title = t; s = s.slice(t.length).trim(); break; } }
+        return [title, ...s.split(' ').filter(Boolean).map(maskWord)].filter(Boolean).join(' ');
+    }
+    function maskCID(v) {
+        if (cleanVal(v) === '-') return '-';
+        const s = String(v).trim();
+        if (s.includes('*')) return s; // ปิดมาจาก GAS แล้ว
+        const d = s.replace(/\D/g, '');
+        if (!d) return '-';
+        if (d.length < 8) return '*'.repeat(d.length);
+        return d.slice(0, 3) + '*'.repeat(d.length - 7) + d.slice(-4);
+    }
     function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
     function getMonth() { return document.getElementById('monthSelect').value; }
     function getMonthData(month) {
@@ -238,6 +283,43 @@
         return (dbData.monthlyDetails && dbData.monthlyDetails[month]) || {};
     }
     function getMonths() { return (dbData && Array.isArray(dbData.months)) ? dbData.months : []; }
+
+    // ---------- ปีงบประมาณ ----------
+    // ต.ค.–ก.ย. เช่น ปีงบ 2570 = ต.ค. 2569 – ก.ย. 2570 (GAS คำนวณจากวันจำหน่ายของแต่ละราย)
+    function getFY() { return document.getElementById('fySelect').value; }
+    function currentFY() { const d = new Date(); const y = d.getFullYear() + 543; return d.getMonth() >= 9 ? y + 1 : y; }
+    function fyLabel(fy) { const y = Number(fy); return `ปีงบ ${y} (ต.ค.${String(y - 1).slice(-2)}–ก.ย.${String(y).slice(-2)})`; }
+    // เดือน (ชีต) ที่อยู่ในปีงบที่เลือก
+    function getVisibleMonths() {
+        const fy = getFY();
+        if (fy === 'all') return getMonths();
+        const map = (dbData && dbData.monthFY) || {};
+        return getMonths().filter(m => String(map[m]) === fy);
+    }
+    // ข้อมูลสถิติตามตัวกรองปีงบ + เดือน
+    function getScopeData() {
+        const month = getMonth(), fy = getFY();
+        if (month !== 'all') return getMonthData(month);
+        if (fy === 'all') return (dbData && dbData.overall) || {};
+        return (dbData && dbData.overallByFY && dbData.overallByFY[fy]) || {};
+    }
+    function fillSelect(id, options, allText, keep) {
+        const sel = document.getElementById(id);
+        sel.innerHTML = '';
+        [['all', allText], ...options].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); });
+        sel.value = options.some(([v]) => v === keep) ? keep : 'all';
+    }
+    function fillMonthSelects(keepMonth) {
+        const opts = getVisibleMonths().map(m => [m, m]);
+        fillSelect('monthSelect', opts, 'แสดงข้อมูลทุกเดือน', keepMonth);
+        fillSelect('monthSelectPatients', opts, 'ทุกเดือน', keepMonth);
+        fillSelect('monthSelectReports', opts, 'ทุกเดือน', keepMonth);
+    }
+    function syncFY(value) {
+        ['fySelect', 'fySelectPatients', 'fySelectReports'].forEach(id => { document.getElementById(id).value = value; });
+        fillMonthSelects(getMonth());
+        renderActiveView();
+    }
 
     // ---------- Login (ตรวจ PIN ที่ GAS จากชีต Users) ----------
     let session = null; // { token, fullName, role }
@@ -335,6 +417,7 @@
         document.getElementById('userBox').style.display = 'none';
         document.getElementById('patientTableBody').innerHTML = '';
         document.getElementById('tableMeta').textContent = '';
+        document.getElementById('pager').innerHTML = '';
         document.getElementById('lineReportText').value = '';
         document.getElementById('patientSearch').value = '';
         switchView('dashboard', document.querySelector('.nav-item'));
@@ -434,19 +517,16 @@
             // ถ้าล็อกอินอยู่ ดึงข้อมูลผู้ป่วยชุดใหม่ด้วย
             if (isLoggedIn) await loadPatients();
 
-            // [แก้] จำเดือนที่เลือกไว้ก่อนกดรีเฟรช
+            // จำปีงบ/เดือนที่เลือกไว้ก่อนกดรีเฟรช — เปิดครั้งแรกเลือกปีงบปัจจุบัน (ถ้ามีข้อมูล) ไม่งั้นปีล่าสุด
             const prevMonth = getMonth();
-            const months = getMonths();
-            ['monthSelect', 'monthSelectPatients', 'monthSelectReports'].forEach(id => {
-                const sel = document.getElementById(id);
-                sel.innerHTML = '';
-                const all = document.createElement('option');
-                all.value = 'all';
-                all.textContent = id === 'monthSelect' ? 'แสดงข้อมูลทุกเดือน' : 'ทุกเดือน';
-                sel.appendChild(all);
-                months.forEach(m => { const opt = document.createElement('option'); opt.value = m; opt.textContent = m; sel.appendChild(opt); });
-            });
-            syncMonth(months.includes(prevMonth) ? prevMonth : 'all');
+            const fys = (json.fiscalYears || []).map(String);
+            let fy = getFY();
+            if (!firstLoadDone) fy = fys.includes(String(currentFY())) ? String(currentFY()) : (fys[0] || 'all');
+            const fyOpts = fys.map(y => [y, fyLabel(y)]);
+            ['fySelect', 'fySelectPatients', 'fySelectReports'].forEach(id => fillSelect(id, fyOpts, 'ทุกปีงบ', fy));
+            firstLoadDone = true;
+            fillMonthSelects(prevMonth);
+            renderActiveView();
         } catch (error) {
             console.error(error);
             alert('การเชื่อมต่อล้มเหลว โปรดตรวจสอบ URL ของ GAS หรือการ Deploy!');
@@ -459,7 +539,7 @@
     function updateView() {
         if (!dbData) return;
         const val = getMonth();
-        const data = getMonthData(val);
+        const data = getScopeData();
 
         const totalPatients = num(data.patients ?? data.total);
         document.getElementById('stat-total').innerText = totalPatients.toLocaleString();
@@ -476,7 +556,9 @@
         const statusFilter = document.getElementById('statusFilter').value;
         const search = document.getElementById('patientSearch').value.trim().toLowerCase();
 
-        let filtered = ((dbData && dbData.rawData) || []).filter(p => month === 'all' || p.month === month);
+        const fy = getFY();
+        let filtered = ((dbData && dbData.rawData) || []).filter(p =>
+            (fy === 'all' || String(p.fy) === fy) && (month === 'all' || p.month === month));
 
         if (statusFilter !== 'all') {
             filtered = filtered.filter(p => {
@@ -494,20 +576,31 @@
         return filtered;
     }
 
-    function handleTableChange() {
+    // เปลี่ยนตัวกรอง/ค้นหา → กลับไปหน้า 1
+    function handleTableChange(resetPage = true) {
         const tbody = document.getElementById('patientTableBody');
         if (!tbody || !isLoggedIn || !dbData) return;
+        if (resetPage) currentPage = 1;
 
         const filtered = getFilteredPatients();
-        document.getElementById('tableMeta').textContent = `แสดง ${filtered.length.toLocaleString()} รายการ`;
+        const total = filtered.length;
+        const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        currentPage = Math.min(Math.max(1, currentPage), pages);
+        const start = (currentPage - 1) * PAGE_SIZE;
+        const pageRows = filtered.slice(start, start + PAGE_SIZE);
 
-        if (filtered.length === 0) {
+        document.getElementById('tableMeta').textContent = total
+            ? `แสดง ${(start + 1).toLocaleString()}–${(start + pageRows.length).toLocaleString()} จาก ${total.toLocaleString()} รายการ`
+            : 'แสดง 0 รายการ';
+        renderPager(pages);
+
+        if (total === 0) {
             tbody.innerHTML = '<tr class="empty-row"><td colspan="8">ไม่พบข้อมูลตามเงื่อนไขที่เลือก</td></tr>';
             return;
         }
 
-        // [แก้] สร้าง HTML ครั้งเดียวแทน appendChild ทีละแถว (เร็วขึ้นมากเมื่อข้อมูลหลายพันแถว)
-        const rows = filtered.map(p => {
+        // แสดงเฉพาะหน้าปัจจุบัน (100 แถว) — ไม่สร้างทั้ง 16,000 แถวพร้อมกัน
+        const rows = pageRows.map(p => {
             let badgeClass = 'bg-warning-light';
             // [แก้] เดิม p.status.toLowerCase() พังเมื่อ status เป็น null/ตัวเลข
             let statusText = cleanVal(p.status) !== '-' ? cleanVal(p.status) : 'รอส่ง';
@@ -518,8 +611,8 @@
             return `<tr>
                 <td>${escapeHtml(cleanVal(p.an))}</td>
                 <td><strong>${escapeHtml(cleanVal(p.hn))}</strong></td>
-                <td>${maskPII(p.name)}</td>
-                <td>${maskPII(p.cid)}</td>
+                <td>${escapeHtml(maskName(p.name))}</td>
+                <td>${escapeHtml(maskCID(p.cid))}</td>
                 <td>${escapeHtml(cleanVal(p.admitDate))}</td>
                 <td>${escapeHtml(cleanVal(p.dcDate))}</td>
                 <td><span class="badge ${badgeClass}">${escapeHtml(statusText)}</span></td>
@@ -529,17 +622,39 @@
         tbody.innerHTML = rows.join('');
     }
 
+    function goPage(n) {
+        currentPage = n;
+        handleTableChange(false);
+        document.querySelector('#view-patients .chart-card, #view-patients > div')?.scrollIntoView({ block: 'start' });
+    }
+
+    function renderPager(pages) {
+        const el = document.getElementById('pager');
+        if (pages <= 1) { el.innerHTML = ''; return; }
+        const p = currentPage;
+        el.innerHTML = `
+            <button onclick="goPage(1)" ${p === 1 ? 'disabled' : ''} title="หน้าแรก">«</button>
+            <button onclick="goPage(${p - 1})" ${p === 1 ? 'disabled' : ''} title="ก่อนหน้า">‹</button>
+            <span>หน้า</span>
+            <input type="number" min="1" max="${pages}" value="${p}" onchange="goPage(Math.min(${pages}, Math.max(1, parseInt(this.value) || 1)))">
+            <span>/ ${pages.toLocaleString()}</span>
+            <button onclick="goPage(${p + 1})" ${p === pages ? 'disabled' : ''} title="ถัดไป">›</button>
+            <button onclick="goPage(${pages})" ${p === pages ? 'disabled' : ''} title="หน้าสุดท้าย">»</button>`;
+    }
+
     function generateLineReport() {
         if (!isLoggedIn || !dbData || !dbData.rawData) return;
         const month = getMonth();
-        let overduePatients = dbData.rawData.filter(p => p.isOverdue);
-        if (month !== 'all') overduePatients = overduePatients.filter(p => p.month === month);
+        const fy = getFY();
+        let overduePatients = dbData.rawData.filter(p => p.isOverdue
+            && (fy === 'all' || String(p.fy) === fy) && (month === 'all' || p.month === month));
         // [แก้] เรียงตามจำนวนวันเกินกำหนดมากไปน้อย ให้รายที่ค้างนานสุดอยู่บน
         overduePatients = overduePatients.slice().sort((a, b) => num(b.lateDays) - num(a.lateDays));
 
         const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
 
         let reportText = `🚨 รายงานติดตามชาร์ทค้างส่ง (เกินกำหนด)\nประจำวันที่: ${today}\n`;
+        if (fy !== 'all') reportText += `${fyLabel(fy)}\n`;
         if (month !== 'all') reportText += `ข้อมูลเฉพาะเดือน: ${month}\n`;
         reportText += `=====================\n`;
         reportText += `📌 จำนวนที่ค้างส่ง: ${overduePatients.length} ราย\n`;
@@ -551,8 +666,8 @@
             overduePatients.forEach((p, index) => {
                 const lateDays = num(p.lateDays);
                 reportText += `${index + 1}. HN: ${cleanVal(p.hn)} | AN: ${cleanVal(p.an)}\n`;
-                reportText += `   ชื่อ: ${maskPII(p.name)} | เลขบัตร: ${maskPII(p.cid)}\n`;
-                reportText += `   Admit: ${cleanVal(p.admitDate)} | DC: ${cleanVal(p.dcDate)}\n`;
+                reportText += `   ชื่อ: ${maskName(p.name)} | เลขบัตร: ${maskCID(p.cid)}\n`;
+                reportText += `   Admit: ${cleanVal(p.admitDate)} | DC: ${cleanVal(p.dcDate)} | กำหนดส่ง: ${cleanVal(p.dueDate)}\n`;
                 reportText += `   สถานะ: ค้างส่ง${lateDays > 0 ? ` (เกินกำหนด ${lateDays} วัน)` : ' (เกินกำหนด)'}\n\n`;
             });
         }
@@ -582,7 +697,7 @@
         Object.values(charts).forEach(c => c && c.destroy());
         charts = {};
 
-        const months = getMonths();
+        const months = getVisibleMonths();
         const labels = mode === 'all' ? months : [mode];
         const perMonth = mode === 'all' ? months.map(m => getMonthData(m)) : [data];
 
